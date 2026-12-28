@@ -46,8 +46,25 @@ enum MagicWand {
                        diff(pixels.data[base + 3], target.3)) <= tolerance
         }
 
+        // §5 Global selection tests every pixel, so precompute the bounds:
+        // |p − c| ≤ t on each channel is c − t ≤ p ≤ c + t, clamped to 0…255,
+        // and one SIMD4 compares all four premultiplied bytes at once.
         guard contiguous else {
-            for index in 0..<(width * height) where matches(index) { mask[index] = true }
+            guard tolerance >= 0 else { return mask }
+            let reach = min(tolerance, 255)
+            let seedColor = SIMD4(target.0, target.1, target.2, target.3)
+            let low = SIMD4<UInt8>(clamping: SIMD4<Int>(truncatingIfNeeded: seedColor) &- reach)
+            let high = SIMD4<UInt8>(clamping: SIMD4<Int>(truncatingIfNeeded: seedColor) &+ reach)
+            precondition(pixels.data.count / 4 >= mask.count)
+            pixels.data.withUnsafeBytes { bytes in
+                mask.withUnsafeMutableBufferPointer { out in
+                    for index in out.indices {
+                        let pixel = bytes.loadUnaligned(fromByteOffset: index * 4,
+                                                        as: SIMD4<UInt8>.self)
+                        out[index] = all((pixel .>= low) .& (pixel .<= high))
+                    }
+                }
+            }
             return mask
         }
 
