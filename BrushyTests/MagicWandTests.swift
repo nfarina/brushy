@@ -49,6 +49,27 @@ final class MagicWandTests: XCTestCase {
         XCTAssertEqual(region.filter { $0 }.count, 8)
     }
 
+    func testNonContiguousToleranceClampsAtTheEndsOfTheByteRange() {
+        // The seed sits within the tolerance of 0 and of 255, so the range
+        // test must clamp there rather than wrap; alpha is judged the same way.
+        let colors: [Character: (UInt8, UInt8, UInt8, UInt8)] = [
+            "s": (3, 250, 128, 252),
+            "e": (0, 255, 123, 255),  // every channel exactly at the edge
+            "r": (0, 255, 122, 255),  // blue one past the tolerance
+            "g": (9, 250, 128, 252),  // red one past the tolerance
+            "a": (3, 246, 128, 246),  // only alpha exceeds the tolerance
+        ]
+        let buffer = pixels(["sergea"], colors: colors)
+        let region = MagicWand.region(in: buffer, seedX: 0, seedY: 0,
+                                      tolerance: 5, contiguous: false)
+        XCTAssertEqual(region, [true, true, false, false, true, false])
+        for tolerance in [Int.min, -1, 255, Int.max] {
+            XCTAssertEqual(MagicWand.region(in: buffer, seedX: 0, seedY: 0,
+                                            tolerance: tolerance, contiguous: false),
+                           Array(repeating: tolerance >= 255, count: 6))
+        }
+    }
+
     func testToleranceIsTheLargestPerChannelDifference() {
         // 'p' differs from 'r' by 8 on the strongest channel.
         let buffer = pixels(["rp"], colors: redWhite)
